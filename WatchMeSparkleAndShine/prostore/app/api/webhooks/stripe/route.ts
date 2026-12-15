@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import Stripe from "stripe";
-import { updateOrderToPaid } from "@/lib/actions/order.actions";
+import { updateOrderToPaid } from "@/lib/record-order-payment";
 import { prisma } from "@/db/prisma";
 import { settleAdvertiserCheckout } from "@/lib/stripe-advertiser";
 
@@ -35,12 +35,13 @@ async function handleIntent(stripe: Stripe, intent: Stripe.PaymentIntent) {
     where: { id: orderId },
     select: {
       isPaid: true,
+      delayRefundRequestedAt: true,
       paymentMethod: true,
       totalPrice: true,
       paymentResult: true,
     },
   });
-  if (!order || order.isPaid) return;
+  if (!order || order.isPaid || order.delayRefundRequestedAt) return;
   const stored = order.paymentResult as { id?: string } | null;
   if (
     order.paymentMethod.toLowerCase() !== "stripe" ||

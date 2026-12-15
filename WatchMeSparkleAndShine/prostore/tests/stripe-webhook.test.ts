@@ -1,13 +1,16 @@
 /** @jest-environment node */
+import { beforeEach, expect, jest, test } from "@jest/globals";
 import Stripe from "stripe";
 import { NextRequest } from "next/server";
 import { POST } from "../app/api/webhooks/stripe/route";
-import { updateOrderToPaid } from "@/lib/actions/order.actions";
+import { updateOrderToPaid } from "@/lib/record-order-payment";
 
-const mockList = jest.fn();
-const mockRetrieve = jest.fn();
+const mockList = jest.fn<
+  (params: Stripe.Checkout.SessionListParams) => Promise<{ data: (typeof checkout)[] }>
+>();
+const mockRetrieve = jest.fn<(id: string) => Promise<typeof intent>>();
 jest.mock("stripe", () => {
-  const actual = jest.requireActual("stripe");
+  const actual = jest.requireActual<typeof Stripe>("stripe");
   return {
     __esModule: true,
     default: Object.assign(
@@ -19,18 +22,22 @@ jest.mock("stripe", () => {
     ),
   };
 });
-jest.mock("@/lib/actions/order.actions", () => ({
+jest.mock("@/lib/record-order-payment", () => ({
   updateOrderToPaid: jest.fn(),
 }));
 let mockStatus = "pending";
-const mockUpdate = jest.fn(({ where, data }) => {
+type StatusUpdate = {
+  where: { status: string };
+  data: { status: string; remainingSlugQuantity?: number };
+};
+const mockUpdate = jest.fn(({ where, data }: StatusUpdate) => {
   if (where.status === mockStatus) mockStatus = data.status;
 });
 jest.mock("@/db/prisma", () => ({
   prisma: {
     advertiserSubscription: {
       findFirst: async () => ({ amount: 2, duration: "3-days" }),
-      updateMany: (args: unknown) => mockUpdate(args),
+      updateMany: (args: StatusUpdate) => mockUpdate(args),
     },
     advertiserProductAddonPurchase: {
       findFirst: async () => ({
@@ -38,7 +45,7 @@ jest.mock("@/db/prisma", () => ({
         slugQuantity: 1,
         clickThroughQuantity: 0,
       }),
-      updateMany: (args: unknown) => mockUpdate(args),
+      updateMany: (args: StatusUpdate) => mockUpdate(args),
     },
     order: {
       findUnique: async () => ({
@@ -216,7 +223,17 @@ test("accepts tax above the stored plan price and rejects unexplained difference
   };
   expect((await deliver("checkout.session.completed", taxed)).status).toBe(200);
   expect(mockStatus).toBe("active");
-  await expect(
-    deliver("checkout.session.completed", { ...taxed, amount_total: 205 }),
-  ).resolves.toMatchObject({ status: 500 });
+  const log = jest.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    await expect(
+      deliver("checkout.session.completed", { ...taxed, amount_total: 205 }),
+    ).resolves.toMatchObject({ status: 500 });
+    expect(log).toHaveBeenCalledWith(
+      "Stripe webhook processing failed",
+      "evt_fixture",
+      "checkout.session.completed",
+    );
+  } finally {
+    log.mockRestore();
+  }
 });

@@ -31,7 +31,7 @@ export default function Shipment({ order, admin }: {
         </>}
         {!admin && overdue && <>
           <p className="w-full">Your shipping deadline has passed. No return is required.</p>
-          <Button type="submit" name="action" value="refund">Cancel and request a full refund</Button>
+
           {canExtend && <Button type="submit" variant="outline" name="action" value="extend">Allow 30 more days from today</Button>}
         </>}
       </form>

@@ -31,6 +31,7 @@ export async function changeShipment(id: string, form: FormData) {
     delayRefundRequestedAt: order.delayRefundRequestedAt, delayRefundedAt: null,
     shippingExtendedAt: order.shippingExtendedAt,
   };
+if ((order.paymentResult as { automaticCancellation?: boolean } | null)?.automaticCancellation) return;
   if (order.delayRefundRequestedAt) {
     if (admin && action === 'refunded' && form.has('confirmed')) {
       await prisma.order.updateMany({ where, data: { delayRefundedAt: now } });

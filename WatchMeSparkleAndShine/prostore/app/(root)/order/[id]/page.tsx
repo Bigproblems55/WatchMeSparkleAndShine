@@ -1,4 +1,6 @@
 import Shipment from "./shipment";
+import CancelOrder from './cancel-order';
+import { shipmentState } from '@/lib/shipment';
 import { auth } from "@/auth";
 import { prisma } from "@/db/prisma";
 import { convertToPlainObject } from "@/lib/utils";
@@ -29,6 +31,14 @@ const OrderPage = async ({
 });
 
     if (!order) notFound();
+    const automatic = (order.paymentResult as { automaticCancellation?: boolean } | null)?.automaticCancellation;
+    if (order.delayRefundRequestedAt && automatic) return (
+      <section className="space-y-4 py-8">
+        <h1 className="text-2xl font-bold">{shipmentState(order).status}</h1>
+        <p>Order {order.id} will not ship.</p>
+        {!order.delayRefundedAt && <CancelOrder id={order.id} retry />}
+      </section>
+    );
     const bitcoinInvoice = isBitcoinTestnetMethod(order.paymentMethod)
         ? bitcoinInvoiceSchema.safeParse(order.paymentResult).data
         : undefined;
@@ -59,6 +69,8 @@ const OrderPage = async ({
         {order.isPaid && !isBitcoinTestnetMethod(order.paymentMethod) && (
             <Shipment order={order} admin={session?.user?.role === 'admin'} />
         )}
+        {!order.isDelivered && !order.shipmentTracking && !order.delayRefundRequestedAt && !isBitcoinTestnetMethod(order.paymentMethod) &&
+            <CancelOrder id={order.id} retry={false} />}
         <OrderDetailsTable
             order={serializableOrder}
             paypalClientId={process.env.PAYPAL_CLIENT_ID || "sb"}

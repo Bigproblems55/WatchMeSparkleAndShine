@@ -1,6 +1,6 @@
 const base = process.env.PAYPAL_API_URL || 'https://api-m.sandbox.paypal.com';
 export const paypal = {
-    createOrder: async function createOrder(price:number){
+createOrder: async function createOrder(price:number, orderId?: string){
         if (!Number.isFinite(price) || price <= 0) throw new Error('PayPal payment amount must be greater than zero');
         const accessToken = await generateAccessToken();
         const url= `${base}/v2/checkout/orders`;
@@ -14,6 +14,7 @@ export const paypal = {
                 intent: 'CAPTURE',
                 purchase_units:[
                     {
+                        custom_id: orderId,
                         amount:{
                             currency_code: 'USD',
                             value: price.toFixed(2),
@@ -26,12 +27,13 @@ export const paypal = {
     },
     capturePayment: async function capturePayment(orderId: string){
         const accessToken = await generateAccessToken();
-        const url = `${base}/v2/checkout/orders/${orderId}/capture`;
+        const url = `${base}/v2/checkout/orders/${encodeURIComponent(orderId)}/capture`;
         const response = await fetch(url, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
-                Authorization: `Bearer ${accessToken}`
+                Authorization: `Bearer ${accessToken}`,
+                'PayPal-Request-Id': `capture-${orderId}`,
             },
         });
         return handleResponse(response)
