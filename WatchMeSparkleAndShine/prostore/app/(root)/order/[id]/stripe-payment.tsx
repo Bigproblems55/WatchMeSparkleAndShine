@@ -25,31 +25,43 @@ const StripeForm = ({
     const router = useRouter();
     const [isLoading, setIsLoading] = useState(false);
     const [errorMessage, setErrorMessage] = useState('');
+    const [paymentReady, setPaymentReady] = useState(false);
+    const [linkReady, setLinkReady] = useState(false);
+    const canSubmit = stripe && elements && paymentReady && linkReady && !isLoading;
+    const handleLoadError = () => {
+        setErrorMessage('Stripe could not load the payment form. Refresh the page to try again.');
+    };
+
     const handleSubmit = async (e: SubmitEvent<HTMLFormElement>) => {
         e.preventDefault();
-        if (stripe == null || elements == null) return;
+        if (!canSubmit) return;
 
         setIsLoading(true);
 
-        const { error, paymentIntent } = await stripe.confirmPayment({
-            elements,
-            confirmParams: {
-                return_url: `${window.location.origin}/order/${orderId}/stripe-payment-success`
-            },
-            redirect: 'if_required',
-        });
+        setErrorMessage('');
+        try {
+            const { error, paymentIntent } = await stripe.confirmPayment({
+                elements,
+                confirmParams: {
+                    return_url: `${window.location.origin}/order/${orderId}/stripe-payment-success`
+                },
+                redirect: 'if_required',
+            });
 
-        if (error?.type === 'card_error' || error?.type === 'validation_error') {
-            setErrorMessage(error.message ?? 'An unknown error occurred');
-        } else if (error) {
-            setErrorMessage('An unknown error occurred');
-        } else if (paymentIntent?.status === 'succeeded') {
-            router.push(
-                `/order/${orderId}/stripe-payment-success?payment_intent=${paymentIntent.id}`
-            );
-            return;
-        } else {
-            setErrorMessage('Payment is still processing. Please try again.');
+            if (error?.type === 'card_error' || error?.type === 'validation_error') {
+                setErrorMessage(error.message ?? 'An unknown error occurred');
+            } else if (error) {
+                setErrorMessage('An unknown error occurred');
+            } else if (paymentIntent?.status === 'succeeded') {
+                router.push(
+                    `/order/${orderId}/stripe-payment-success?payment_intent=${paymentIntent.id}`
+                );
+                return;
+            } else {
+                setErrorMessage('Payment is still processing. Please try again.');
+            }
+        } catch {
+            setErrorMessage('We couldn’t confirm the payment. Refresh the page to check your order before trying again.');
         }
 
         setIsLoading(false);
@@ -58,16 +70,16 @@ const StripeForm = ({
     return (
         <form className='space-y-4' onSubmit={handleSubmit}>
             <div className="text-xl">Stripe Checkout</div>
-            {errorMessage && <div className="text-red-500">{errorMessage}</div>}
-            <PaymentElement />
+            {errorMessage && <div role="alert" className="text-red-500">{errorMessage}</div>}
+            <PaymentElement onReady={() => setPaymentReady(true)} onLoadError={handleLoadError} />
             <div>
-                <LinkAuthenticationElement />
+                <LinkAuthenticationElement onReady={() => setLinkReady(true)} onLoadError={handleLoadError} />
             </div>
             <Button
                 type="submit"
                 className="w-full"
                 size="lg"
-                disabled={stripe == null || elements == null || isLoading}
+                disabled={!canSubmit}
             >
                 {isLoading ? 'Purchasing...' : `Purchase ${formatCurrency(priceInCents / 100)}`}
             </Button>

@@ -8,13 +8,13 @@ import { getMyCart } from "./cart.actions";
 import { getUserById } from "./user.actions";
 import { insertOrderSchema } from "../validators";
 import { prisma } from "@/db/prisma";
-import { CartItem, PaymentResult, ShippingAddress } from "@/types";
+import { CartItem, PaymentResult } from "@/types";
 import { paypal } from "../paypal";
 import { revalidatePath } from 'next/cache';
 import { BITCOIN_TESTNET_ENABLED, PAGE_SIZE } from "../constants";
 import { Prisma } from "../generated/prisma/client";
 import { getStripeServer } from "../stripe-server";
-import { sendPurchaseReceipt } from "@/email";
+
 import { calculatePointsDiscount, calculateRewardPoints } from "../rewards";
 import { assertCouponIsUsable, calculateCouponDiscount, normalizeCouponCode } from "../coupons";
 import { calculateAccountCreditDiscount, REFERRAL_CREDIT_DOLLARS, REFERRAL_REWARD_POINTS } from "../referrals";
@@ -24,46 +24,8 @@ import { z } from 'zod';
 import { BITCOIN_TESTNET_METHOD, isBitcoinTestnetMethod } from '../bitcoin-testnet-method';
 import { bitcoinInvoiceSchema, createBitcoinTestnetInvoice, getConfirmedTestnetSats } from '../bitcoin-testnet';
 
-type ReferralTransaction = {
-    user: {
-        findUnique(args: {
-            where: { id: string };
-            select: { referredById: true };
-        }): Promise<{ referredById: string | null } | null>;
-        updateMany(args: Prisma.UserUpdateManyArgs): Promise<{ count: number }>;
-        update(args: Prisma.UserUpdateArgs): Promise<unknown>;
-    };
-};
-
-async function awardPendingReferralReward(
-    tx: ReferralTransaction,
-    order: { id: string; userId: string; itemCount: number }
-) {
-    if (order.itemCount === 0) return;
-
-    const referredCustomer = await tx.user.findUnique({
-        where: { id: order.userId },
-        select: { referredById: true },
-    });
-    if (!referredCustomer?.referredById) return;
-
-    const qualified = await tx.user.updateMany({
-        where: { id: order.userId, referralRewardAwardedAt: null },
-        data: {
-            referralRewardAwardedAt: new Date(),
-            referralQualifiedOrderId: order.id,
-        },
-    });
-    if (qualified.count !== 1) return;
-
-    await tx.user.update({
-        where: { id: referredCustomer.referredById },
-        data: {
-            accountCredit: { increment: REFERRAL_CREDIT_DOLLARS },
-            rewardPoints: { increment: REFERRAL_REWARD_POINTS },
-        },
-    });
-}
+import { updateOrderToPaid } from '../record-order-payment';
+import { claimUnshippedOrder } from '../claim-unshipped-order';
 
 async function prepareOrder(pointsToRedeem: number, couponCode: string) {
         const  session = await auth();
@@ -262,9 +224,9 @@ export async function createOrder(pointsToRedeem: number, couponCode: string, ex
 
 // Get Order by Id
 export async function getOrderById(orderId: string){
-    const data = await  prisma.order.findFirst({
+    const data = await prisma.order.findFirst({
         where: {
-            id: orderId,
+            id: orderId, ...(await paymentAccess()),
         },
         include:{
             items:true,
@@ -278,31 +240,31 @@ export async function getOrderById(orderId: string){
 }
 
 // Create new paypal order
+async function paymentAccess() {
+    const user = (await auth())?.user;
+    if (user?.id) return user.role === 'admin' ? {} : { userId: user.id };
+    const guestAccessToken = (await cookies()).get('guestOrderToken')?.value;
+    if (!guestAccessToken) throw new Error('Order access required');
+    return { guestAccessToken };
+}
+
 export async function createPayPalOrder(orderId: string){
     try{
         // Get order from database
         const order = await prisma.order.findFirst({
-            where:{
-                id:orderId
-            }
+            where: { id: orderId, ...(await paymentAccess()), paymentMethod: { equals: 'PayPal', mode: 'insensitive' }, isPaid: false, delayRefundRequestedAt: null }
         });
         if (order){
             if (isBitcoinTestnetMethod(order.paymentMethod)) throw new Error('Use Bitcoin Testnet to pay this order');
             if (Number(order.totalPrice) <= 0) throw new Error('This order has no balance due and does not require PayPal');
             // Create paypal order
-            const paypalOrder = await paypal.createOrder(Number(order.totalPrice));
+            if ((order.paymentResult as PaymentResult | null)?.status === 'CAPTURING') throw new Error('Payment confirmation in progress');
+            const paypalOrder = await paypal.createOrder(Number(order.totalPrice), order.id);
             // Update order with paypal order id
-            await prisma.order.update({
-                where: {id: orderId},
-                data:{
-                    paymentResult:{
-                        id: paypalOrder.id,
-                        email_address: '',
-                        status: '',
-                        pricePaid: 0,
-                    }
-                }
+            const saved = await claimUnshippedOrder(order, {
+                paymentResult: { id: paypalOrder.id, email_address: '', status: '', pricePaid: 0 },
             });
+            if (!saved) throw new Error('Order status changed. Refresh and try again.');
             return {
                 success: true,
                 message: 'Item order created successfully',
@@ -321,14 +283,16 @@ export async function approvePayPalOrder(orderId: string, data: {orderID: string
     try{
         // Get order from database
         const order = await prisma.order.findFirst({
-            where:{
-                id:orderId
-            }
+            where: { id: orderId, ...(await paymentAccess()), paymentMethod: { equals: 'PayPal', mode: 'insensitive' }, isPaid: false, delayRefundRequestedAt: null }
         });
 
         if(!order) throw new Error('Order not found');
 
         if (isBitcoinTestnetMethod(order.paymentMethod)) throw new Error('Use Bitcoin Testnet to pay this order');
+        const stored = order.paymentResult as PaymentResult | null;
+        if (!stored || stored.id !== data.orderID) throw new Error('Payment does not match this order');
+        const claimed = await claimUnshippedOrder(order, { paymentResult: { ...stored, status: 'CAPTURING' } });
+        if (!claimed) throw new Error('Order status changed. Refresh and try again.');
         const captureData = await paypal.capturePayment(data.orderID);
         const capturedAmount = Number(captureData?.purchase_units?.[0]?.payments?.captures?.[0]?.amount?.value);
 
@@ -446,6 +410,7 @@ export async function getAllOrders({
   page: number;
   query: string;
 }) {
+  if ((await auth())?.user?.role !== 'admin') throw new Error('Administrator access required');
   const queryFilter: Prisma.OrderWhereInput =
     query && query !== 'all'
       ? {
@@ -533,14 +498,8 @@ export async function updateOrderToPaidStripe(
     paymentIntentId: string
 ){
     try {
-        const session = await auth();
-        const guestAccessToken = session?.user?.id ? null : (await cookies()).get('guestOrderToken')?.value;
-
         const order = await prisma.order.findFirst({
-            where: {
-                id: orderId,
-                ...(session?.user?.role !== 'admin' && (session?.user?.id ? { userId: session.user.id } : { guestAccessToken })),
-            },
+            where: { id: orderId, ...(await paymentAccess()), delayRefundRequestedAt: null },
         });
 
         if (!order) throw new Error('Order not found');
@@ -584,14 +543,8 @@ export async function updateOrderToPaidStripe(
 // Create the Stripe intent only after the customer explicitly starts payment.
 export async function createStripePaymentIntent(orderId: string) {
     try {
-        const session = await auth();
-        const guestAccessToken = session?.user?.id ? null : (await cookies()).get('guestOrderToken')?.value;
-
         const order = await prisma.order.findFirst({
-            where: {
-                id: orderId,
-                ...(session?.user?.role !== 'admin' && (session?.user?.id ? { userId: session.user.id } : { guestAccessToken })),
-            },
+            where: { id: orderId, ...(await paymentAccess()), delayRefundRequestedAt: null },
         });
 
         if (!order) throw new Error('Order not found');
@@ -639,7 +592,7 @@ export async function createStripePaymentIntent(orderId: string) {
 
         if (!storedPaymentIntentId) {
             await prisma.order.update({
-                where: { id: order.id },
+                where: { id: order.id, delayRefundRequestedAt: null, isPaid: false },
                 data: {
                     paymentResult: {
                         id: paymentIntent.id,
@@ -705,99 +658,7 @@ export async function deliverOrder(orderId: string){
     }
 }
 
-// Update ordaer to paid
-export async function updateOrderToPaid({
-    orderId,
-    paymentResult
-}:{
-    orderId: string;
-    paymentResult?: PaymentResult
-}){
-    // Get order from database
-        const order = await prisma.order.findFirst({
-            where:{
-                id:orderId
-            },
-            include: {
-                items: true
-            }
-        });
 
-        if(!order) throw new Error('Order not found');
-        if (isBitcoinTestnetMethod(order.paymentMethod)) throw new Error('Bitcoin Testnet orders require on-chain verification');
-
-        // Stripe can deliver the same event more than once, and the payment
-        // success page may mark the order paid before the webhook arrives.
-        // Treat an already-paid order as a successful no-op so the webhook is
-        // idempotent and Stripe does not keep retrying it.
-        if(order.isPaid && order.userId) {
-            await prisma.$transaction((tx) => awardPendingReferralReward(tx, {
-                id: order.id,
-                userId: order.userId!,
-                itemCount: order.items.length,
-            }));
-            return;
-        }
-
-        // Transaction to update order, stock, and one-time referral rewards.
-        const paymentRecorded = await prisma.$transaction(async (tx) => {
-            const paid = await tx.order.updateMany({
-                where: { id: orderId, isPaid: false },
-                data: { isPaid: true, createdAt: new Date(), paymentResult },
-            });
-            if (paid.count !== 1) return false;
-
-            // Iterate over products and update stock
-            for (const item of order.items){
-                await tx.product.update({
-                    where: {id: item.productId},
-                    data: {stock: {increment: -item.qty}},
-                });
-            }
-            if (order.items.length > 0 && order.userId) {
-                await tx.user.update({
-                    where: { id: order.userId },
-                    data: { newCustomerCouponEligible: false },
-                });
-                await awardPendingReferralReward(tx, {
-                    id: order.id,
-                    userId: order.userId,
-                    itemCount: order.items.length,
-                });
-            }
-            return true;
-        }) ;
-        if (!paymentRecorded) return;
-        if (order.userId) {
-            await createNotification({
-                userId: order.userId,
-                type: 'order',
-                title: 'Payment confirmed',
-                message: `Payment for order ${order.id.slice(0, 8)} was confirmed.`,
-                link: `/order/${order.id}`,
-            });
-        }
-        //  Get updated order after transaction
-        const updatedOrder = await prisma.order.findFirst({
-            where: { id: orderId },
-            include: {
-                items: true,
-                user: {select: {name : true, email: true}},
-            },
-        });
-        if(!updatedOrder) throw new Error('Order not found');
-
-        await sendPurchaseReceipt({
-            order:{
-                ...updatedOrder,
-                paidAt: new Date(),
-                orderitems: updatedOrder.items,
-                shippingAddress: updatedOrder.shippingAddress as ShippingAddress,
-                paymentResult: updatedOrder.paymentResult as PaymentResult, 
-            },
-        });
-
-    }
 
 
 
@@ -942,8 +803,8 @@ export async function updateOrderToPaid({
             if (order.delayRefundedAt) {
                 entries.push({
                     id: `delay-refund-${order.id}`, orderId: order.id,
-                    occurredAt: order.delayRefundedAt, description: 'Shipping delay refund',
-                    category: 'REFUND', status: 'Refunded', moneyAmount: Number(order.totalPrice),
+                    occurredAt: order.delayRefundedAt, description: 'Order cancellation',
+                    category: 'REFUND', status: shipment.status, moneyAmount: order.isPaid ? Number(order.totalPrice) : null,
                     pointsAmount: null,
                 });
             }
