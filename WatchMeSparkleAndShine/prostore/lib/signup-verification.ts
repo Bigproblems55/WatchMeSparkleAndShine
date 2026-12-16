@@ -42,6 +42,10 @@ export async function sendVerification(user: Account, record: Pending) {
   if (!claim.count) return 'sent';
   try {
     const url = new URL('/verify-email', SERVER_URL);
+    // Older deployments used a www alias that has no DNS record.
+    if (url.hostname === 'www.watchmesparkleandshine.com') {
+      url.hostname = 'watchmesparkleandshine.com';
+    }
     url.searchParams.set('id', user.id);
     url.searchParams.set('code', signature(user, record.expires));
     const result = await new Resend(process.env.RESEND_API_KEY).emails.send({
