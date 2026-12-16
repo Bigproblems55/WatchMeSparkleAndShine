@@ -88,6 +88,7 @@ const SignUpForm = () => {
             />
         </div>
         <div>
+            <p className="text-sm text-muted-foreground">Verify your email before signing in. Unverified accounts are deleted after 30 days.</p>
             <SignUpButton />
         </div>
         {!data.success && data.message && (

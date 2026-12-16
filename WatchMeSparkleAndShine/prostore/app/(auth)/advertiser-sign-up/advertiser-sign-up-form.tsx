@@ -62,6 +62,7 @@ export default function AdvertiserSignUpForm() {
         </div>
       </div>
 
+      <p className="text-sm text-muted-foreground">Verify your email before signing in. Unverified accounts are deleted after 30 days.</p>
       <SubmitButton />
       {!state.success && state.message && <p role="alert" className="text-center text-sm text-destructive">{state.message}</p>}
       <p className="text-center text-sm text-muted-foreground">

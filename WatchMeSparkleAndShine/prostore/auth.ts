@@ -36,6 +36,7 @@ export const config = {
                         password: true,
                         role: true,
                         bannedAt: true,
+                        emailVerified: true,
                     }
                 });
                 // Checkif user exists and if the password matches
@@ -44,6 +45,14 @@ export const config = {
 
                     // If password is correct, return user
                     if(isMatch ){
+                        if (!user.emailVerified) {
+                            const pending = await prisma.verificationToken.findFirst({
+                                where: { identifier: 'signup:' + user.id },
+                            });
+                            if (pending || !await prisma.user.findUnique({
+                                where: { id: user.id }, select: { id: true },
+                            })) return null;
+                        }
                         return {
                             id: user.id,
                             name: user.name,
