@@ -3,6 +3,7 @@ import { shippingAddressSchema, signInFormSchema,signUpFormSchema,
   advertiserSignUpFormSchema,
   paymentMethodSchema,
   updateUserSchema, updateProfileSchema, changePasswordSchema } from "../validators";
+import { pendingSignup, sendVerification, signupRecord } from '@/lib/signup-verification';
 import { auth, signIn, signOut } from "@/auth";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { redirect } from "next/navigation";
@@ -28,6 +29,17 @@ export async function signInWithCredentials(prevState: unknown,
             password: formData.get('password')
         });
     
+        user.email = user.email.trim().toLowerCase();
+        const existing = await prisma.user.findUnique({
+          where: { email: user.email },
+          select: { id: true, email: true, createdAt: true, password: true, emailVerified: true, bannedAt: true },
+        });
+        if (existing?.password && !existing.emailVerified && !existing.bannedAt) {
+          const pending = await pendingSignup(existing.id);
+          if (pending && compareSync(user.password, existing.password)) {
+            redirect('/verify-email?status=' + await sendVerification(existing, pending));
+          }
+        }
         const result = await signIn('credentials', {
           ...user,
           redirect: false,
@@ -57,7 +69,8 @@ export async function signInWithCredentials(prevState: unknown,
 
 // Sign user out 
 export async function signOutUser() {
-    await signOut();
+    await signOut({ redirect: false });
+    redirect("/");
 }
 
 // Sign up user
@@ -70,7 +83,6 @@ export async function signUpUser(prevState: unknown, formData: FormData){
       confirmPassword: formData.get('confirmPassword'),
       referralCode: formData.get('referralCode') || undefined,
     });
-    const plainPassword = user.password;
     user.password = hashSync(user.password, 10);
     const normalizedReferralCode = user.referralCode ? normalizeReferralCode(user.referralCode) : '';
     const referrer = normalizedReferralCode
@@ -78,24 +90,24 @@ export async function signUpUser(prevState: unknown, formData: FormData){
       : null;
     if (normalizedReferralCode && !referrer) throw new Error('Referral code not found');
 
-    await prisma.user.create({
-      data:{
-        name: user.name,
-        email: user.email.trim().toLowerCase(),
-        password: user.password,
-        referralCode: createReferralCode(),
-        referredById: referrer?.id,
-        ...(referrer && {
-          accountCredit: REFERRAL_CREDIT_DOLLARS,
-          rewardPoints: REFERRAL_REWARD_POINTS,
-        }),
-      }
-    })
-    await signIn('credentials',{
-      email: user.email,
-      password: plainPassword,
-    })
-    return {success: true, message: 'User registered successfully'}
+    const { account, pending } = await prisma.$transaction(async tx => {
+      const account = await tx.user.create({
+        data:{
+          name: user.name,
+          email: user.email.trim().toLowerCase(),
+          password: user.password,
+          referralCode: createReferralCode(),
+          referredById: referrer?.id,
+          ...(referrer && {
+            accountCredit: REFERRAL_CREDIT_DOLLARS,
+            rewardPoints: REFERRAL_REWARD_POINTS,
+          }),
+        }
+      });
+      const pending = await tx.verificationToken.create({ data: signupRecord(account) });
+      return { account, pending };
+    });
+    redirect('/verify-email?status=' + await sendVerification(account, pending));
   } catch(error){
     if (isRedirectError(error)){
             throw error;
@@ -116,29 +128,26 @@ export async function signUpAdvertiser(prevState: unknown, formData: FormData) {
       password: formData.get('password'),
       confirmPassword: formData.get('confirmPassword'),
     });
-    const plainPassword = advertiser.password;
 
-    await prisma.user.create({
-      data: {
-        name: advertiser.username,
-        username: advertiser.username.trim().toLowerCase(),
-        email: advertiser.email.trim().toLowerCase(),
-        phone: advertiser.phone,
-        company: advertiser.company,
-        website: advertiser.website,
-        advertisingBudget: advertiser.advertisingBudget.toFixed(2),
-        password: hashSync(advertiser.password, 10),
-        role: 'useradvertiser',
-        referralCode: createReferralCode(),
-      },
+    const { account, pending } = await prisma.$transaction(async tx => {
+      const account = await tx.user.create({
+        data: {
+          name: advertiser.username,
+          username: advertiser.username.trim().toLowerCase(),
+          email: advertiser.email.trim().toLowerCase(),
+          phone: advertiser.phone,
+          company: advertiser.company,
+          website: advertiser.website,
+          advertisingBudget: advertiser.advertisingBudget.toFixed(2),
+          password: hashSync(advertiser.password, 10),
+          role: 'useradvertiser',
+          referralCode: createReferralCode(),
+        },
+      });
+      const pending = await tx.verificationToken.create({ data: signupRecord(account) });
+      return { account, pending };
     });
-
-    await signIn('credentials', {
-      email: advertiser.email,
-      password: plainPassword,
-      redirectTo: '/advertiser',
-    });
-    return { success: true, message: 'Advertiser account created successfully' };
+    redirect('/verify-email?status=' + await sendVerification(account, pending));
   } catch (error) {
     if (isRedirectError(error)) throw error;
     return { success: false, message: formatError(error) };

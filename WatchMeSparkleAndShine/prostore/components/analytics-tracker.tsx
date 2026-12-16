@@ -52,7 +52,7 @@ export default function AnalyticsTracker({ report }: { report: ReportStatus }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const previousUrl = useRef<string | null>(null);
-  const queryString = searchParams.toString();
+  const queryString = pathname === '/verify-email' ? '' : searchParams.toString();
 
   useEffect(() => {
     const url = `${pathname}${queryString ? `?${queryString}` : ''}`;
