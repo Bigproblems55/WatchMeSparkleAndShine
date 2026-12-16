@@ -4,6 +4,11 @@ import { prisma } from '@/db/prisma';
 import { signupRecord, confirmSignup, sendVerification, cleanupSignups } from '@/lib/signup-verification';
 
 jest.mock('bcrypt-ts-edge', () => jest.requireActual('bcrypt-ts-edge/node'));
+jest.mock('@/lib/constants', () => ({
+  SERVER_URL: 'https://www.watchmesparkleandshine.com',
+  APP_NAME: 'Watch Me Sparkle and Shine',
+  SENDER_EMAIL: 'test@example.com',
+}));
 jest.mock('resend', () => ({ Resend: jest.fn() }));
 jest.mock('@/db/prisma', () => ({
   prisma: {
@@ -38,6 +43,8 @@ beforeEach(() => {
 test('binds the link to the email, requires the password and consumes it once', async () => {
   await sendVerification(user, record);
   const url = new URL(send.mock.calls[0][0].text.split('\n')[2]);
+  expect(url.origin + url.pathname).toBe('https://watchmesparkleandshine.com/verify-email');
+  expect(url.searchParams.get('id')).toBe(user.id);
   const code = url.searchParams.get('code')!;
   expect(await confirmSignup(user.id, code, 'wrong password')).toBe(false);
   db.user.findUnique.mockResolvedValueOnce({ ...user, email: 'other@example.com' });

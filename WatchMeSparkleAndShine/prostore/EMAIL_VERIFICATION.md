@@ -4,7 +4,7 @@ Deploy the prostore directory as the Vercel project root. The existing Prisma Ve
 
 Before deploying, set the following production environment variables in Vercel.
 
-- Set NEXT_PUBLIC_SERVER_URL to the public HTTPS origin of the store.
+- Set NEXT_PUBLIC_SERVER_URL, NEXTAUTH_URL and NEXTAUTH_URL_INTERNAL to `https://watchmesparkleandshine.com` in production. The www hostname has no DNS record. For an old verification link, remove only `www.` and keep the full path and query string.
 - Set RESEND_API_KEY and SENDER_EMAIL for a verified Resend domain.
 - Keep AUTH_SECRET or NEXTAUTH_SECRET stable. Changing the signing secret invalidates outstanding links. Signing in again requests a fresh link.
 - Generate a separate CRON_SECRET with `openssl rand -hex 32` and save it only in Vercel's environment settings.

@@ -294,6 +294,25 @@ If you want to prevent customers from paying surprise carrier brokerage fees at 
 • EU Low-Value Customs Fee: For EU parcels valued at €150 or less, factor in the EU's €3 per-item customs duty alongside VAT.
 • U.S. Inbound Tariffs: If your supplier ships directly from overseas (such as China) to U.S. customers, factor in applicable U.S. import tariffs (such as Section 122 / Section 301 tariffs) into your product pricing or checkout fees so parcels aren't held at U.S. customs.
 
+6. Marketing emails later
+Resend also has a feature called Broadcasts that you can use for marketing campaigns.
 
+Eventually, we can integrate the following into your store.
+- Newsletter signup
+- Marketing consent during checkout
+- New product announcements
+- Discount codes
+- Holiday promotions
+- Subscriber management
+- Unsubscribe functionality
+You can manage campaigns directly through Resend's dashboard or integrate them into your store's admin dashboard.
+My recommendation
+Let's get your domain verified first, then implement password recovery, followed by marketing functionality.
+
+Where is your domain currently registered and where do you manage its DNS? For example, Cloudflare, GoDaddy, Namecheap, or another provider?
+
+And is your actual domain watchmesparkleandshine.com?
+
+Once I know those two things, I can walk you through the exact DNS setup for your provider.
 
 
