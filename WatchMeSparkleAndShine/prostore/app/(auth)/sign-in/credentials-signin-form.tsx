@@ -2,6 +2,7 @@
 import { signInDefaultValues } from "@/lib/constants";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import TermsAgreement from "@/components/terms-agreement";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
 import { signInWithCredentials } from "@/lib/actions/user.actions";
@@ -14,11 +15,11 @@ import { useSearchParams } from "next/navigation";
         const { pending } = useFormStatus();
 
         return (
-            <Button aria-label={`${pending ? 'Siging In...' : 'Sign In'} `} type='submit' disabled={pending} 
+            <Button aria-label={`${pending ? 'Signing in...' : 'Sign In'} `} type='submit' disabled={pending}
             className='w-full '
             nativeButton={true}
             variant='default'>
-                {pending ? 'Siging In...' : 'Sign In'}
+                {pending ? 'Signing in...' : 'Sign In'}
             </Button>
         )
     }
@@ -33,9 +34,12 @@ const CredentialsSignInForm = () => {
     
 
     return (
-        <form action={action}>
+        <form action={action} className="space-y-4">
+        {searchParams.get('reset') === 'success' && (
+            <p role="status" className="text-sm">Password updated. Sign in with your new password.</p>
+        )}
             <input type="hidden" name="callbackUrl" value={callbackUrl} />
-        <div className="space-y-6">
+        <div className="space-y-2">
             <Label htmlFor='email'>Email</Label>
             <Input id='email' 
             name='email' 
@@ -45,8 +49,11 @@ const CredentialsSignInForm = () => {
             defaultValue={signInDefaultValues.email}
             />
         </div>
-        <div className="space-y-6">
-            <Label htmlFor='password'>Password</Label>
+        <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label htmlFor='password'>Password</Label>
+                <Link href="/forgot-password" className="text-sm underline underline-offset-2">Forgot my password?</Link>
+            </div>
             <Input id='password' 
             name='password' 
             type='password' 
@@ -56,6 +63,7 @@ const CredentialsSignInForm = () => {
             />
         </div>
         <div>
+            <TermsAgreement />
             <SignInButton />
         </div>
         {data && !data.success && (

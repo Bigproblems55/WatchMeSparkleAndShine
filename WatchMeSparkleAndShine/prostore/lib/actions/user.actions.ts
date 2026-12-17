@@ -23,6 +23,9 @@ import { createReferralCode, normalizeReferralCode, REFERRAL_CREDIT_DOLLARS, REF
 
 export async function signInWithCredentials(prevState: unknown, 
     formData: FormData){
+  if (formData.get('terms') !== 'accepted') {
+    return { success: false, message: 'Please agree to the Terms and Conditions.' };
+  }
       try {
         const user = signInFormSchema.parse({
             email: formData.get('email'),
@@ -42,6 +45,7 @@ export async function signInWithCredentials(prevState: unknown,
         }
         const result = await signIn('credentials', {
           ...user,
+          terms: 'accepted',
           redirect: false,
         });
 
@@ -75,6 +79,9 @@ export async function signOutUser() {
 
 // Sign up user
 export async function signUpUser(prevState: unknown, formData: FormData){
+  if (formData.get('terms') !== 'accepted') {
+    return { success: false, message: 'Please agree to the Terms and Conditions.' };
+  }
   try{
     const user = signUpFormSchema.parse({
       name: formData.get('name'),
@@ -117,6 +124,9 @@ export async function signUpUser(prevState: unknown, formData: FormData){
 }
 
 export async function signUpAdvertiser(prevState: unknown, formData: FormData) {
+  if (formData.get('terms') !== 'accepted') {
+    return { success: false, message: 'Please agree to the Terms and Conditions.' };
+  }
   try {
     const advertiser = advertiserSignUpFormSchema.parse({
       email: formData.get('email'),

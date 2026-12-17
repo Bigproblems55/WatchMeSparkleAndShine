@@ -1,8 +1,9 @@
+import { accountUrl } from './account-url';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { compareSync } from 'bcrypt-ts-edge';
 import { Resend } from 'resend';
 import { prisma } from '@/db/prisma';
-import { APP_NAME, SERVER_URL, SENDER_EMAIL } from '@/lib/constants';
+import { APP_NAME, SENDER_EMAIL } from '@/lib/constants';
 
 const prefix = 'signup:';
 const lifetime = 30 * 24 * 60 * 60 * 1000;
@@ -41,11 +42,7 @@ export async function sendVerification(user: Account, record: Pending) {
   });
   if (!claim.count) return 'sent';
   try {
-    const url = new URL('/verify-email', SERVER_URL);
-    // Older deployments used a www alias that has no DNS record.
-    if (url.hostname === 'www.watchmesparkleandshine.com') {
-      url.hostname = 'watchmesparkleandshine.com';
-    }
+    const url = accountUrl('/verify-email');
     url.searchParams.set('id', user.id);
     url.searchParams.set('code', signature(user, record.expires));
     const result = await new Resend(process.env.RESEND_API_KEY).emails.send({

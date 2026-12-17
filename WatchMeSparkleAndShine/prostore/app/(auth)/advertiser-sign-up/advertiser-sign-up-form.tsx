@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useActionState } from 'react';
 import { useFormStatus } from 'react-dom';
 import { signUpAdvertiser } from '@/lib/actions/user.actions';
+import TermsAgreement from "@/components/terms-agreement";
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -63,6 +64,7 @@ export default function AdvertiserSignUpForm() {
       </div>
 
       <p className="text-sm text-muted-foreground">Verify your email before signing in. Unverified accounts are deleted after 30 days.</p>
+      <TermsAgreement />
       <SubmitButton />
       {!state.success && state.message && <p role="alert" className="text-center text-sm text-destructive">{state.message}</p>}
       <p className="text-center text-sm text-muted-foreground">
