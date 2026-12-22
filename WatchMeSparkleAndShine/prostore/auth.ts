@@ -1,3 +1,4 @@
+import { sessionLifetime } from '@/lib/password-reset';
 import NextAuth from 'next-auth';
 import {PrismaAdapter} from '@auth/prisma-adapter';
 import {prisma} from '@/db/prisma';
@@ -12,17 +13,19 @@ export const config = {
     },
     session:{
         strategy: 'jwt',
-        maxAge: 30 * 24 * 60 * 60, // 30 days
+        maxAge: sessionLifetime / 1000, // 30 days
     },
     adapter: PrismaAdapter(prisma),
     providers: [
         CredentialsProvider({
             credentials: {
                 email: {type: 'email'},
-                password: {type: 'password'}
+                password: {type: 'password'},
+                terms: {type: 'checkbox'}
             },
             async authorize(credentials){
-                if(credentials == null) return null;
+                if (credentials?.terms !== 'accepted') return null;
+                const authenticatedAt = Date.now();
 
                 // Find user in database
                 const user = await prisma.user.findFirst({
@@ -54,6 +57,7 @@ export const config = {
                             })) return null;
                         }
                         return {
+                            authenticatedAt,
                             id: user.id,
                             name: user.name,
                             email: user.email,
@@ -84,6 +88,14 @@ export const config = {
   return session;
         },
         async jwt({token,user,trigger}){
+            if (user && 'authenticatedAt' in user) token.authenticatedAt = user.authenticatedAt;
+            if (!user && token.sub) {
+                const reset = await prisma.verificationToken.findUnique({
+                    where: { identifier_token: { identifier: 'sessions:' + token.sub, token: 'reset' } },
+                });
+                if (reset && (typeof token.authenticatedAt !== 'number' ||
+                    token.authenticatedAt <= reset.expires.getTime() - sessionLifetime)) return null;
+            }
             // Assign user fields to token
             if(user){
                 token.id = user.id;

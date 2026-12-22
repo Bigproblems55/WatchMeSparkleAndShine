@@ -2,6 +2,7 @@
 import { signUpDefaultValues } from "@/lib/constants";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import TermsAgreement from "@/components/terms-agreement";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
 import { signUpUser } from "@/lib/actions/user.actions";
@@ -89,6 +90,7 @@ const SignUpForm = () => {
         </div>
         <div>
             <p className="text-sm text-muted-foreground">Verify your email before signing in. Unverified accounts are deleted after 30 days.</p>
+            <TermsAgreement />
             <SignUpButton />
         </div>
         {!data.success && data.message && (

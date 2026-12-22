@@ -396,6 +396,9 @@ html.vanilla {
     outline-offset: 3px;
   }
 
+  .affiliates-button {
+    background-image: url("/images/affiliates.webp");
+  }
   .advertise-button {
     background-image: url("/images/advertise.webp");
   }
