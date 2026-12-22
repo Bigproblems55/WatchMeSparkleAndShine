@@ -6,6 +6,8 @@ const nextConfig: NextConfig = {
     "/faq": ["./content/faq/faq.md"],
   },
   images: {
+    // Serve source images directly so storefront photos don't depend on Vercel transformations.
+    unoptimized: true,
     remotePatterns: [
       {
         protocol: "https",

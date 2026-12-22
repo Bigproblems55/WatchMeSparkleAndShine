@@ -26,6 +26,9 @@ const Footer = async () =>{
                 </Link>
             </nav>
             <nav aria-label="Footer promotions" className="footer-promotion-buttons">
+                <Link href="/affiliates" className="footer-promotion-button affiliates-button">
+                    <span className="sr-only">Affiliates</span>
+                </Link>
                 <Link href="/advertise" className="footer-promotion-button advertise-button">
                     <span className="sr-only">Advertise With Us</span>
                 </Link>
