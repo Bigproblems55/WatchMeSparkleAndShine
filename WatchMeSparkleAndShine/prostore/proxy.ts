@@ -1,13 +1,15 @@
 import NextAuth from "next-auth";
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest, type NextFetchEvent } from "next/server";
 import authConfig from "@/auth.config";
 import { prisma } from "@/db/prisma";
+
+import { clearanceCookie, hasClearance } from "@/lib/visitor-check";
 
 const { auth } = NextAuth(authConfig);
 
 let lastSecurityLookupWarning = 0;
 
-export default auth(async (request) => {
+const authenticatedProxy = auth(async (request, _event: NextFetchEvent) => {
   // Mutation endpoints and server actions perform their own authorization.
   // Avoid opening a second Prisma pool in proxy for every analytics/action POST.
   if (request.method !== 'GET' && request.method !== 'HEAD') {
@@ -38,8 +40,25 @@ export default auth(async (request) => {
   return NextResponse.next();
 });
 
+export default function proxy(request: NextRequest, event: NextFetchEvent) {
+  const path = request.nextUrl.pathname;
+  const callback = request.method === "POST" && (path === "/api/webhooks/stripe" ||
+    (path === "/api/uploadthing" && request.headers.has("uploadthing-hook")));
+  if (path === "/visitor-check" || path === "/api/cron/unverified" || callback) return NextResponse.next();
+  if (hasClearance(request.cookies.get(clearanceCookie)?.value || "", request.headers.get("user-agent") || "")) {
+    return authenticatedProxy(request, event);
+  }
+  const headers = { "Cache-Control": "private, no-store" };
+  if (path.startsWith("/api/") || !["GET", "HEAD"].includes(request.method)) {
+    return NextResponse.json({ error: "Visitor verification required" }, { status: 403, headers });
+  }
+  const destination = new URL("/visitor-check", request.url);
+  destination.searchParams.set("next", path + request.nextUrl.search);
+  return NextResponse.redirect(destination, { status: 307, headers });
+}
+
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
+    "/((?!_next/static/|_next/image$).*)",
   ],
 };
